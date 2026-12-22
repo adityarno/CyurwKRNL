@@ -1,0 +1,79 @@
+
+name: CyurwKRNL Kernel Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Install tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git python3
+
+      - name: Clone A05s kernel
+        run: |
+          git clone --depth=1 \
+            --branch android13-5.15 \
+            https://github.com/samsung-sm6225-dev/android_kernel_samsung_a05s.git \
+            kernel
+
+      - name: Audit kernel source
+        run: |
+          cd kernel
+
+          echo "=== CyurwKRNL Kernel Audit ==="
+          echo "Device: Samsung SM-A057F"
+          echo "Kernel: 5.15"
+          echo "Branch: android13-5.15"
+
+          echo "=== Version ==="
+          head -n 5 Makefile
+
+          echo "=== Build configs ==="
+          find . -maxdepth 2 -name 'build.config*'
+
+          echo "=== Available ARM64 defconfigs ==="
+          find arch/arm64/configs -type f -name '*defconfig'
+
+          echo "=== Droidspaces options ==="
+          grep -R -nE \
+            'CONFIG_(SYSVIPC|POSIX_MQUEUE|IPC_NS|PID_NS|USER_NS|NAMESPACES|SECCOMP|SECCOMP_FILTER|CGROUPS|DEVTMPFS|OVERLAY_FS)=' \
+            arch/arm64/configs 2>/dev/null || true
+
+          echo "=== SELinux config ==="
+          grep -R -nE \
+            'CONFIG_SECURITY_SELINUX=' \
+            arch/arm64/configs 2>/dev/null || true
+
+          echo "=== Git commit ==="
+          git log -1 --format='%H%n%s'
+
+      - name: Generate report
+        if: always()
+        run: |
+          mkdir -p output
+          {
+            echo "CyurwKRNL v1.0 BETA"
+            echo "Kernel source audit"
+            echo "Device: SM-A057F"
+            echo "Base: GKI 5.15"
+            echo "Droidspaces: Pending"
+            echo "BakaSU: Pending"
+            echo "SELinux: Pending"
+            echo "Build: Not performed"
+            echo "Flash status: Not ready"
+          } > output/audit.txt
+
+      - name: Upload audit report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Kernel-Audit
+          path: output/audit.txt
