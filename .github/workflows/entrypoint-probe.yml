@@ -1,0 +1,87 @@
+
+name: CyurwKRNL Entrypoint Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: cd-Crypton/android_kernel_samsung_bengal-5.15
+          ref: android-13
+          path: kernel
+          fetch-depth: 1
+
+      - name: Inspect build entrypoint
+        shell: bash
+        run: |
+          mkdir -p audit
+          LOG="audit/entrypoint-probe.txt"
+          exec > >(tee "$LOG") 2>&1
+
+          cd kernel
+
+          echo "=== SOURCE ==="
+          git rev-parse HEAD
+
+          echo
+          echo "=== ROOT DIRECTORY ==="
+          ls -la
+
+          echo
+          echo "=== BUILD DIRECTORIES ==="
+          find . -maxdepth 3 -type d \
+            \( -name build -o -name tools -o -name prebuilts \) \
+            -print
+
+          echo
+          echo "=== BUILD SCRIPTS ==="
+          find . -maxdepth 6 -type f \
+            \( -name build.sh -o -name build_abi.sh \
+               -o -name build_kernel.sh -o -name Makefile \) \
+            -print | head -300
+
+          echo
+          echo "=== ROOT DOCUMENTATION ==="
+          for f in README README.md BUILDING.md CONTRIBUTING.md; do
+            if [ -f "$f" ]; then
+              echo "--- $f ---"
+              sed -n '1,220p' "$f"
+            fi
+          done
+
+          echo
+          echo "=== BUILD CONFIG PATH REFERENCES ==="
+          grep -R -n -E \
+            'BUILD_CONFIG=|ROOT_DIR=|KERNEL_DIR=|build\.sh|build_abi\.sh' \
+            --include='*.sh' --include='*.md' \
+            --include='Makefile' --include='*.yml' \
+            --include='*.yaml' . \
+            2>/dev/null | head -300 || true
+
+          echo
+          echo "=== SUBMODULES ==="
+          if [ -f .gitmodules ]; then
+            cat .gitmodules
+          else
+            echo "No .gitmodules file"
+          fi
+
+          echo
+          echo "=== BUILD ENTRYPOINT PROBE COMPLETE ==="
+          echo "No compilation or flashing was performed."
+
+      - name: Upload audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Entrypoint-Probe
+          path: audit/entrypoint-probe.txt
+          if-no-files-found: warn
