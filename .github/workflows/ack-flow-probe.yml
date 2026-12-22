@@ -1,0 +1,80 @@
+
+name: CyurwKRNL ACK Flow Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: cd-Crypton/android_kernel_samsung_bengal-5.15
+          ref: android-13
+          path: kernel
+          fetch-depth: 1
+
+      - name: Inspect ACK build flow
+        shell: bash
+        run: |
+          set -u
+          mkdir -p audit
+          LOG="$GITHUB_WORKSPACE/audit/ack-flow-probe.txt"
+          cd kernel
+
+          {
+            echo "=== SOURCE ==="
+            git rev-parse HEAD
+
+            echo
+            echo "=== BUILD DIRECTORIES ==="
+            for p in build build/kernel build/kernel/kleaf prebuilts; do
+              if [ -d "$p" ]; then
+                echo "FOUND: $p"
+                find "$p" -maxdepth 3 -type f -print > "/tmp/$(echo "$p" | tr '/' '_').txt"
+                sed -n '1,100p' "/tmp/$(echo "$p" | tr '/' '_').txt"
+              else
+                echo "MISSING: $p"
+              fi
+            done
+
+            echo
+            echo "=== BUILD CONFIG FILES ==="
+            for f in build.config.aarch64 build.config.gki.aarch64 build.config.msm.gki build.config.msm.common; do
+              if [ -f "$f" ]; then
+                echo "--- $f"
+                sed -n '1,220p' "$f"
+              else
+                echo "MISSING: $f"
+              fi
+            done
+
+            echo
+            echo "=== BUILD SCRIPT REFERENCES ==="
+            git grep -n -E 'build\.config\.msm|build/build\.sh|merge_defconfig_fragments|KLEAF' -- ':!BUILD.bazel' || true
+
+            echo
+            echo "=== ROOT FILES ==="
+            git ls-tree --name-only HEAD | sed -n '1,160p'
+
+            echo
+            echo "=== SUBMODULES ==="
+            git submodule status || true
+
+            echo
+            echo "=== RESULT ==="
+            echo "Inspection only. No compilation or flashing."
+          } 2>&1 | tee "$LOG"
+
+      - name: Upload probe log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-ACK-Flow-Probe
+          path: audit/ack-flow-probe.txt
+          if-no-files-found: warn
