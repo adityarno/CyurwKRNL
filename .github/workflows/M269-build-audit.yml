@@ -1,5 +1,23 @@
 
-      - name: Audit M269 build configuration
+name: CyurwKRNL M269 Build Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
+
+      - name: Audit M269 configuration
         run: |
           cd kernel
 
@@ -20,5 +38,7 @@
 
           echo "=== M269 REFERENCES ==="
           grep -RniE 'm269|a05s|A057F' \
-            build.config* arch/arm64/configs/vendor \
-            arch/arm64/boot/dts/samsung/a05 2>/dev/null || true
+            build.config* \
+            arch/arm64/configs/vendor \
+            arch/arm64/boot/dts/samsung/a05 \
+            2>/dev/null || true
