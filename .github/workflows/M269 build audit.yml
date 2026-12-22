@@ -1,0 +1,24 @@
+
+      - name: Audit M269 build configuration
+        run: |
+          cd kernel
+
+          echo "=== MSM GKI BUILD CONFIG ==="
+          cat build.config.msm.gki
+
+          echo "=== M269 GKI CONFIG ==="
+          cat arch/arm64/configs/vendor/m269_GKI.config
+
+          echo "=== M269 GKI DEFCONFIG ==="
+          cat arch/arm64/configs/vendor/m269-gki_defconfig
+
+          echo "=== M269 CONSOLIDATE CONFIG ==="
+          cat arch/arm64/configs/vendor/m269_consolidate.config
+
+          echo "=== SAMSUNG BUILD CONFIG ==="
+          cat build.config.sec 2>/dev/null || true
+
+          echo "=== M269 REFERENCES ==="
+          grep -RniE 'm269|a05s|A057F' \
+            build.config* arch/arm64/configs/vendor \
+            arch/arm64/boot/dts/samsung/a05 2>/dev/null || true
