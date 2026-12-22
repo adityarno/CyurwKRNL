@@ -1,0 +1,50 @@
+
+name: CyurwKRNL Config Report
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  report:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Clone kernel
+        run: |
+          git clone --depth=1 \
+            --branch android13-5.15 \
+            https://github.com/samsung-sm6225-dev/android_kernel_samsung_a05s.git \
+            kernel
+
+      - name: Collect configuration
+        run: |
+          cd kernel
+          mkdir -p ../report
+
+          {
+            echo "=== Kernel Version ==="
+            make -s kernelversion
+
+            echo "=== Build Configurations ==="
+            find . -name 'build.config*'
+
+            echo "=== ARM64 Defconfigs ==="
+            find arch/arm64/configs -name '*defconfig'
+
+            echo "=== Relevant Config Options ==="
+            grep -R -nE \
+              'CONFIG_(KSU|SECURITY_SELINUX|NAMESPACES|USER_NS|IPC_NS|PID_NS|NET_NS|CGROUPS|OVERLAY_FS|DEVTMPFS)=' \
+              arch/arm64/configs || true
+
+            echo "=== Source Commit ==="
+            git log -1 --oneline
+          } > ../report/config-report.txt
+
+      - name: Upload report
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Config-Report
+          path: report/config-report.txt
