@@ -1,0 +1,67 @@
+
+name: CyurwKRNL Samsung Entrypoint Inspect
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          repository: cd-Crypton/android_kernel_samsung_bengal-5.15
+          ref: android-13
+          path: kernel
+          fetch-depth: 1
+
+      - name: Inspect Samsung scripts
+        shell: bash
+        run: |
+          mkdir -p audit
+          LOG="$GITHUB_WORKSPACE/audit/samsung-entrypoint.txt"
+          cd kernel
+
+          {
+            echo "=== SOURCE ==="
+            git rev-parse HEAD
+
+            echo
+            echo "=== MAIN ENTRYPOINT ==="
+            FILE="arch/arm64/boot/dts/samsung/build_kernel_GKI.sh"
+            if [ -f "$FILE" ]; then
+              nl -ba "$FILE"
+            else
+              echo "NOT FOUND: $FILE"
+            fi
+
+            echo
+            echo "=== SAMSUNG BUILD SCRIPTS ==="
+            find arch/arm64/boot/dts/samsung -type f \
+              \( -name "*.sh" -o -name "*.mk" \) -print
+
+            echo
+            echo "=== PREPARE VENDOR REFERENCES ==="
+            git grep -n -E 'prepare_vendor\.sh|kernel_platform' || true
+
+            echo
+            echo "=== BUILD TREE REFERENCES ==="
+            git grep -n -E 'ANDROID_BUILD_TOP|TARGET_PRODUCT|CHIPSET_NAME|RECOMPILE_KERNEL' \
+              -- '*.sh' '*.mk' '*.bp' '*.bzl' || true
+
+            echo
+            echo "=== RESULT ==="
+            echo "Inspection only. No compilation or flashing."
+          } 2>&1 | tee "$LOG"
+
+      - name: Upload inspection log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Samsung-Entrypoint
+          path: audit/samsung-entrypoint.txt
+          if-no-files-found: warn
