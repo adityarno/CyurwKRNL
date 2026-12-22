@@ -1,0 +1,60 @@
+
+name: CyurwKRNL Runner Discovery
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  discover:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout kernel
+        uses: actions/checkout@v4
+        with:
+          repository: cd-Crypton/android_kernel_samsung_bengal-5.15
+          ref: android-13
+          path: kernel
+          fetch-depth: 1
+
+      - name: Inspect build runner requirements
+        shell: bash
+        run: |
+          mkdir -p audit
+          LOG="$GITHUB_WORKSPACE/audit/runner-discovery.txt"
+          cd kernel
+
+          {
+            echo "=== APPEND_CMD DEFINITION ==="
+            git grep -n 'function append_cmd\|append_cmd()' || true
+
+            echo
+            echo "=== BUILD CONFIG ENVIRONMENT ==="
+            git grep -n -E 'ROOT_DIR=|KERNEL_DIR=|OUT_DIR=|DIST_DIR=|TARGET_BUILD_VARIANT=' -- '*.sh' '*.config' || true
+
+            echo
+            echo "=== README BUILD REFERENCES ==="
+            grep -in -E 'build|clang|kernel|bazel|kleaf' README README.md 2>/dev/null || true
+
+            echo
+            echo "=== GIT REMOTES ==="
+            git remote -v
+
+            echo
+            echo "=== CONFIG FILE HISTORY ==="
+            git log -5 --oneline -- build.config.msm.m269.sec build.config.msm.common
+
+            echo
+            echo "=== RESULT ==="
+            echo "No compilation or flashing performed."
+          } 2>&1 | tee "$LOG"
+
+      - name: Upload log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Runner-Discovery
+          path: audit/runner-discovery.txt
+          if-no-files-found: warn
