@@ -1,0 +1,83 @@
+
+name: CyurwKRNL Config Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: android-13
+          fetch-depth: 1
+
+      - name: Inspect build system
+        shell: bash
+        run: |
+          mkdir -p audit
+          LOG="audit/config-probe.txt"
+          exec > >(tee "$LOG") 2>&1
+
+          echo "=== CYURWKRNL CONFIG PROBE ==="
+          date -u
+          git rev-parse HEAD
+          git describe --always --dirty
+
+          echo
+          echo "=== BUILD TARGETS ==="
+          cat build.targets
+
+          echo
+          echo "=== BUILD SCRIPT FILES ==="
+          find . -maxdepth 3 -type f \
+            \( -name 'build.sh' -o -name 'build_abi.sh' \) \
+            -print
+
+          echo
+          echo "=== M269 CONFIG ==="
+          sed -n '1,240p' build.config.msm.m269
+          sed -n '1,120p' build.config.msm.m269.sec
+
+          echo
+          echo "=== DEFCONFIG FRAGMENT FUNCTIONS ==="
+          grep -R -n -E \
+            'build_defconfig_fragments|POST_DEFCONFIG_CMDS|PRE_DEFCONFIG_CMDS|MAKE_GOALS|DEFCONFIG=' \
+            build.config* build/ 2>/dev/null || true
+
+          echo
+          echo "=== BUILD SCRIPT OPTIONS ==="
+          if [ -f build/build.sh ]; then
+            sed -n '1,240p' build/build.sh
+          else
+            echo "build/build.sh not found"
+          fi
+
+          echo
+          echo "=== CONFIG FILES ==="
+          find arch/arm64/configs -type f \
+            \( -iname '*m269*' -o -iname '*gki*' \) \
+            -print | sort
+
+          echo
+          echo "=== NO COMPILE ==="
+          echo "This workflow only inspects source files."
+
+      - name: Upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Config-Probe
+          path: audit/config-probe.txt
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## CyurwKRNL Config Probe" >> "$GITHUB_STEP_SUMMARY"
+          echo "Static inspection completed. No kernel compilation was run." >> "$GITHUB_STEP_SUMMARY"
+          echo "Download the full config-probe.txt artifact for details." >> "$GITHUB_STEP_SUMMARY"
