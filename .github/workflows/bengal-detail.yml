@@ -1,0 +1,51 @@
+
+name: CyurwKRNL Bengal Detail Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Clone source
+        run: |
+          git clone --depth=1 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git \
+            kernel
+
+      - name: Inspect Bengal configuration
+        run: |
+          cd kernel
+
+          echo "=== VERSION ==="
+          make -s kernelversion
+
+          echo "=== BUILD CONFIG BENGAL ==="
+          cat build.config.msm.bengal
+
+          echo "=== A05S DEVICE TREE ==="
+          cat arch/arm64/boot/dts/samsung/a05/a05s/khaje-sec.a05s.00.dtsi
+
+          echo "=== A05S COMMON DEVICE TREE ==="
+          cat arch/arm64/boot/dts/samsung/a05/a05s/khaje-sec-a05s-common.dtsi
+
+          echo "=== A05S IDENTIFIERS ==="
+          grep -RniE 'a057f|a057|sm-a05|a05s' \
+            arch/arm64/boot/dts/samsung/a05 || true
+
+          echo "=== MAKEFILE REFERENCES ==="
+          grep -Rni 'a05s' \
+            arch/arm64/boot/dts/samsung/a05/Makefile \
+            arch/arm64/boot/dts/samsung/Makefile 2>/dev/null || true
+
+      - name: Upload audit
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Bengal-Audit
+          path: kernel/arch/arm64/boot/dts/samsung/a05/
