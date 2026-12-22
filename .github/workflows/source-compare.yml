@@ -1,0 +1,50 @@
+
+name: CyurwKRNL Source Compare
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Clone current source
+        run: |
+          git clone --depth=1 \
+            https://github.com/samsung-sm6225-dev/android_kernel_samsung_a05s.git current
+
+      - name: Clone Bengal kernel
+        run: |
+          git clone --depth=1 \
+            --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git bengal
+
+      - name: Compare kernel trees
+        run: |
+          for dir in current bengal; do
+            echo "========================"
+            echo "SOURCE: $dir"
+            echo "========================"
+
+            cd "$GITHUB_WORKSPACE/$dir"
+
+            make -s kernelversion
+            git log -1 --oneline
+
+            echo "Defconfigs:"
+            find arch/arm64/configs \
+              -name '*defconfig' -print
+
+            echo "Device tree candidates:"
+            find arch/arm64/boot/dts \
+              -type f \( -name '*bengal*' -o -name '*a05*' \) \
+              -print
+
+            echo "Build configs:"
+            find . -maxdepth 1 \
+              -name 'build.config*' -print
+          done
