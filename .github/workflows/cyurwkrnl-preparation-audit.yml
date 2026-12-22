@@ -1,5 +1,5 @@
 
-name: CyurwKRNL Build Preparation Audit
+name: CyurwKRNL Config Probe
 
 on:
   workflow_dispatch:
@@ -8,128 +8,120 @@ permissions:
   contents: read
 
 jobs:
-  audit:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 20
+  probe:
+    runs-on: ubuntu-latest
 
     steps:
-      - name: Install tools
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y git bc bison flex python3 \
-            make gcc g++ libssl-dev libelf-dev pahole device-tree-compiler \
-            cpio unzip zip ripgrep
-
-      - name: Clone source
-        run: |
-          git clone --depth=1 \
-            --branch android-13 \
-            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git \
-            kernel
-
-      - name: Audit build preparation
-        shell: bash
+      - name: Initialize audit log
         run: |
           mkdir -p audit
-          exec > >(tee audit/cyurwkrnl-preparation.log) 2>&1
-          set +e
+          echo "CyurwKRNL Config Probe" > audit/config-probe.txt
+          echo "Started: $(date -u)" >> audit/config-probe.txt
 
-          cd kernel
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          repository: cd-Crypton/android_kernel_samsung_bengal-5.15
+          ref: android-13
+          path: kernel
+          fetch-depth: 1
+          submodules: false
 
-          echo "=== SOURCE INFO ==="
-          git log -1 --oneline
-          git branch --show-current
-          head -n 6 Makefile
+      - name: Inspect build system
+        shell: bash
+        run: |
+          set -o pipefail
+          LOG="audit/config-probe.txt"
 
-          echo
-          echo "=== BUILD SCRIPT FILES ==="
-          find . -maxdepth 4 -type f \( \
-            -name 'build.sh' -o \
-            -name 'build_kernel.sh' -o \
-            -name 'build.config*' -o \
-            -name 'envsetup.sh' -o \
-            -name 'build_*.sh' \
-          \) | sort | head -250
+          {
+            cd kernel
 
-          echo
-          echo "=== M269 CONFIG CONTENT ==="
-          for f in build.config.msm.m269 \
-                   build.config.msm.m269.sec \
-                   build.config.msm.gki \
-                   build.config.msm.common \
-                   build.config.sec; do
-            if [ -f "$f" ]; then
-              echo "--- $f ---"
-              sed -n '1,320p' "$f"
+            echo
+            echo "=== SOURCE ==="
+            git remote -v
+            git rev-parse HEAD
+            git branch --show-current
+            git log -1 --oneline
+
+            echo
+            echo "=== BUILD TARGETS ==="
+            if [ -f build.targets ]; then
+              cat build.targets
             else
-              echo "MISSING: $f"
+              echo "build.targets not found"
             fi
-          done
 
-          echo
-          echo "=== BUILD CONFIG CALL REFERENCES ==="
-          rg -n --hidden \
-            'build.config.msm.m269|build.config.msm.m269.sec|BUILD_CONFIG=|build/build.sh|build/build' \
-            --glob '!*.map' --glob '!*.symvers' . | head -400
+            echo
+            echo "=== M269 BUILD CONFIG ==="
+            for f in build.config.msm.m269 \
+                     build.config.msm.m269.sec \
+                     build.config.msm.gki \
+                     build.config.sec; do
+              if [ -f "$f" ]; then
+                echo "--- $f ---"
+                sed -n '1,240p' "$f"
+              fi
+            done
 
-          echo
-          echo "=== DEFCONFIG SELECTION REFERENCES ==="
-          rg -n \
-            'DEFCONFIG=|TARGET_BUILD_VARIANT|VARIANT=|VARIANTS=|m269-gki_defconfig|m269_sec_defconfig|m269_GKI.config|m269_consolidate.config' \
-            build.config* build* common scripts arch/arm64/configs 2>/dev/null | head -400
+            echo
+            echo "=== BUILD SCRIPT ==="
+            if [ -f build/build.sh ]; then
+              sed -n '1,260p' build/build.sh
+            else
+              echo "build/build.sh not found"
+            fi
 
-          echo
-          echo "=== TOOLCHAIN CONFIGURATION ==="
-          rg -n \
-            'CLANG|LLVM|CROSS_COMPILE|CROSS_COMPILE_ARM32|GCC_PREBUILT|TOOLCHAIN|PATH=.*clang|clang-r[0-9]+' \
-            build.config* build* common scripts 2>/dev/null | head -300
+            echo
+            echo "=== CONFIG FRAGMENT FUNCTIONS ==="
+            grep -R -n -E \
+              'build_defconfig_fragments|POST_DEFCONFIG_CMDS|PRE_DEFCONFIG_CMDS|MAKE_GOALS|DEFCONFIG=' \
+              build.config* build/ 2>/dev/null || true
 
-          echo
-          echo "=== A05S DEVICE TREE ==="
-          find arch/arm64/boot/dts/samsung/a05/a05s -maxdepth 2 -type f -print 2>/dev/null | sort
+            echo
+            echo "=== M269 CONFIG FILES ==="
+            find arch/arm64/configs -type f \
+              \( -iname '*m269*' -o -iname '*gki*' \) \
+              -print | sort
 
-          echo
-          echo "=== KHAJE DTB AND DTBO RULES ==="
-          rg -n \
-            'm269-dtb|m269-overlays-dtb|add-overlays|khaje-sec|CONFIG_ARCH_KHAJE|dtbo-y|dtb-y' \
-            arch/arm64/boot/dts/samsung arch/arm64/boot/dts/vendor/qcom/khaje* 2>/dev/null | head -400
+            echo
+            echo "=== A05S DEVICE TREE ==="
+            find arch/arm64/boot/dts/samsung/a05/a05s \
+              -maxdepth 2 -type f -print 2>/dev/null || true
 
-          echo
-          echo "=== CPU OPP REFERENCES FOR KHAJE ==="
-          rg -n -i \
-            'opp-hz|operating-points-v2|cpu[0-9].*opp|cpu_freq|cpufreq' \
-            arch/arm64/boot/dts/vendor/qcom/khaje* \
-            arch/arm64/boot/dts/samsung/a05 2>/dev/null | head -300
+            echo
+            echo "=== ROOT INTEGRATION SEARCH ==="
+            grep -R -n -i -E \
+              'BakaSU|KernelSU|SUSFS|DroidSpace' \
+              --include='Kconfig*' --include='Makefile' \
+              --include='*.mk' --include='*.sh' . \
+              2>/dev/null | head -200 || true
 
-          echo
-          echo "=== ROOT AND PATCH INTEGRATION ==="
-          find . -maxdepth 5 -type f \( \
-            -iname '*bakasu*' -o \
-            -iname '*kernelsu*' -o \
-            -iname '*susfs*' -o \
-            -iname '*droidspace*' \
-          \) -print | sort | head -200
+            echo
+            echo "=== CPU OVERCLOCK SEARCH ==="
+            grep -R -n -E \
+              'opp-hz|cpu.*overclock|overclock.*cpu' \
+              arch/arm64/boot/dts/samsung/a05 \
+              2>/dev/null | head -100 || true
 
-          rg -n -i \
-            'bakasu|kernelSU|kernelsu|susfs|droidspace|ksud' \
-            --glob '*Kconfig*' --glob '*Makefile*' --glob '*.sh' \
-            --glob '*.config' --glob '*.patch' . | head -300
+            echo
+            echo "=== PROBE COMPLETE ==="
+            echo "No kernel compilation or flashing was performed."
 
-          echo
-          echo "=== REQUIRED CONFIG SYMBOLS ==="
-          rg -n \
-            'CONFIG_(NAMESPACES|ASHMEM|ANDROID_BINDER_IPC|ANDROID_BINDERFS|OVERLAY_FS|SECURITY_SELINUX|CPU_FREQ|CPU_FREQ_GOV)' \
-            arch/arm64/configs/vendor/m269* 2>/dev/null | head -300
-
-          echo
-          echo "=== AUDIT COMPLETE ==="
-          echo "This workflow does not compile or flash a kernel."
+          } 2>&1 | tee -a "$LOG"
 
       - name: Upload audit log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: cyurwkrnl-preparation-audit
-          path: audit/cyurwkrnl-preparation.log
+          name: CyurwKRNL-Config-Probe
+          path: audit/config-probe.txt
           if-no-files-found: warn
-          retention-days: 7
+
+      - name: Summary
+        if: always()
+        run: |
+          echo "## CyurwKRNL Config Probe" >> "$GITHUB_STEP_SUMMARY"
+          echo "Source: cd-Crypton/android_kernel_samsung_bengal-5.15" >> "$GITHUB_STEP_SUMMARY"
+          echo "Branch: android-13" >> "$GITHUB_STEP_SUMMARY"
+          echo "No compilation or flashing." >> "$GITHUB_STEP_SUMMARY"
+          echo "Download the audit artifact for full output." >> "$GITHUB_STEP_SUMMARY"
