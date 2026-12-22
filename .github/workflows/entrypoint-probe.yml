@@ -10,6 +10,7 @@ permissions:
 jobs:
   probe:
     runs-on: ubuntu-latest
+
     steps:
       - name: Checkout kernel source
         uses: actions/checkout@v4
@@ -19,7 +20,7 @@ jobs:
           path: kernel
           fetch-depth: 1
 
-      - name: Inspect build entrypoint
+      - name: Inspect entrypoints
         shell: bash
         run: |
           mkdir -p audit
@@ -32,50 +33,58 @@ jobs:
           git rev-parse HEAD
 
           echo
-          echo "=== ROOT DIRECTORY ==="
-          ls -la
-
-          echo
-          echo "=== BUILD DIRECTORIES ==="
-          find . -maxdepth 3 -type d \
-            \( -name build -o -name tools -o -name prebuilts \) \
-            -print
-
-          echo
-          echo "=== BUILD SCRIPTS ==="
-          find . -maxdepth 6 -type f \
-            \( -name build.sh -o -name build_abi.sh \
-               -o -name build_kernel.sh -o -name Makefile \) \
-            -print | head -300
-
-          echo
-          echo "=== ROOT DOCUMENTATION ==="
-          for f in README README.md BUILDING.md CONTRIBUTING.md; do
+          echo "=== BUILD SYSTEM FILES ==="
+          for f in \
+            BUILD.bazel \
+            Android.bp \
+            Makefile \
+            build.config.common \
+            build.config.constants \
+            build.config.msm.common \
+            build.config.msm.m269 \
+            build.config.msm.m269.sec \
+            build.config.sec; do
             if [ -f "$f" ]; then
               echo "--- $f ---"
-              sed -n '1,220p' "$f"
+              sed -n '1,180p' "$f"
             fi
           done
 
           echo
-          echo "=== BUILD CONFIG PATH REFERENCES ==="
+          echo "=== BUILD DIRECTORY ==="
+          find tools/build -maxdepth 3 -type f -print 2>/dev/null || true
+
+          echo
+          echo "=== BUILD SCRIPT CANDIDATES ==="
+          find . -maxdepth 4 -type f \
+            \( -name 'build.sh' -o -name 'build_abi.sh' \
+               -o -name 'build_kernel.sh' \) \
+            -print > /tmp/build-scripts.txt || true
+          cat /tmp/build-scripts.txt
+
+          echo
+          echo "=== BUILD CONFIG INVOCATIONS ==="
           grep -R -n -E \
-            'BUILD_CONFIG=|ROOT_DIR=|KERNEL_DIR=|build\.sh|build_abi\.sh' \
+            'BUILD_CONFIG=|build\.config\.msm\.m269|build/build\.sh' \
             --include='*.sh' --include='*.md' \
-            --include='Makefile' --include='*.yml' \
-            --include='*.yaml' . \
-            2>/dev/null | head -300 || true
+            --include='*.yml' --include='*.yaml' . \
+            > /tmp/build-references.txt 2>/dev/null || true
+          sed -n '1,180p' /tmp/build-references.txt
 
           echo
-          echo "=== SUBMODULES ==="
-          if [ -f .gitmodules ]; then
-            cat .gitmodules
-          else
-            echo "No .gitmodules file"
-          fi
+          echo "=== KCONFIG TOOLS ==="
+          ls -l scripts/kconfig/ 2>/dev/null || true
+          ls -l scripts/Makefile* 2>/dev/null || true
 
           echo
-          echo "=== BUILD ENTRYPOINT PROBE COMPLETE ==="
+          echo "=== TOOLCHAIN REFERENCES ==="
+          grep -n -E 'CLANG_VERSION|LLVM|CROSS_COMPILE' \
+            build.config.constants build.config.common \
+            build.config.aarch64 2>/dev/null || true
+
+          echo
+          echo "=== RESULT ==="
+          echo "Inspection completed."
           echo "No compilation or flashing was performed."
 
       - name: Upload audit
