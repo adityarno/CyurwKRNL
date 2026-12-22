@@ -1,0 +1,45 @@
+
+name: CyurwKRNL Device Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Clone kernel
+        run: |
+          git clone --depth=1 \
+            --branch android13-5.15 \
+            https://github.com/samsung-sm6225-dev/android_kernel_samsung_a05s.git kernel
+
+      - name: Inspect device configuration
+        run: |
+          cd kernel
+
+          echo "=== Build config khwasan ==="
+          cat build.config.khwasan
+
+          echo "=== Build config Bengal ==="
+          cat build.config.msm.bengal
+
+          echo "=== Samsung config ==="
+          cat build.config.sec
+
+          echo "=== Device tree files ==="
+          find arch/arm64/boot/dts -type f | head -100
+
+          echo "=== Device identifiers ==="
+          grep -RilE 'a057f|a05s|sm6225' \
+            arch/arm64/boot/dts 2>/dev/null | head -100
+
+          echo "=== Repository information ==="
+          git remote -v
+          git log -1 --format='%H %s'
