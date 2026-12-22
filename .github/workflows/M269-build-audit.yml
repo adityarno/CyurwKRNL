@@ -12,33 +12,67 @@ jobs:
     runs-on: ubuntu-24.04
 
     steps:
-      - name: Clone kernel source
+      - name: Clone and audit M269
+        shell: bash
         run: |
-          git clone --depth=1 --branch android-13 \
-            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
+          set +e
 
-      - name: Audit M269 configuration
-        run: |
-          cd kernel
+          (
+            set -e
 
-          echo "=== MSM GKI BUILD CONFIG ==="
-          cat build.config.msm.gki
+            echo "=== SOURCE ==="
+            git clone --depth=1 --branch android-13 \
+              https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
 
-          echo "=== M269 GKI CONFIG ==="
-          cat arch/arm64/configs/vendor/m269_GKI.config
+            cd kernel
 
-          echo "=== M269 GKI DEFCONFIG ==="
-          cat arch/arm64/configs/vendor/m269-gki_defconfig
+            echo "=== COMMIT ==="
+            git log -1 --oneline
 
-          echo "=== M269 CONSOLIDATE CONFIG ==="
-          cat arch/arm64/configs/vendor/m269_consolidate.config
+            echo "=== KERNEL VERSION ==="
+            make -s kernelversion
 
-          echo "=== SAMSUNG BUILD CONFIG ==="
-          cat build.config.sec 2>/dev/null || true
+            echo "=== MSM GKI BUILD CONFIG ==="
+            cat build.config.msm.gki
 
-          echo "=== M269 REFERENCES ==="
-          grep -RniE 'm269|a05s|A057F' \
-            build.config* \
-            arch/arm64/configs/vendor \
-            arch/arm64/boot/dts/samsung/a05 \
-            2>/dev/null || true
+            echo "=== M269 GKI CONFIG ==="
+            cat arch/arm64/configs/vendor/m269_GKI.config
+
+            echo "=== M269 GKI DEFCONFIG ==="
+            cat arch/arm64/configs/vendor/m269-gki_defconfig
+
+            echo "=== M269 CONSOLIDATE CONFIG ==="
+            cat arch/arm64/configs/vendor/m269_consolidate.config
+
+            echo "=== SAMSUNG BUILD CONFIG ==="
+            if [ -f build.config.sec ]; then
+              cat build.config.sec
+            else
+              echo "build.config.sec not found"
+            fi
+
+            echo "=== M269 REFERENCES ==="
+            grep -RniE 'm269|a05s|A057F' \
+              build.config* \
+              arch/arm64/configs/vendor \
+              arch/arm64/boot/dts/samsung/a05 \
+              2>/dev/null || true
+
+          ) > audit.log 2>&1
+
+          STATUS=$?
+
+          echo "Audit exit code: $STATUS"
+          echo "=== LOG SUMMARY ==="
+          tail -n 25 audit.log
+
+          exit "$STATUS"
+
+      - name: Upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-M269-Audit-Logs
+          path: audit.log
+          if-no-files-found: warn
+          retention-days: 14
