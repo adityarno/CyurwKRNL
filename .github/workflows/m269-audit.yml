@@ -1,0 +1,118 @@
+
+name: M269 Source Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-22.04
+
+    steps:
+      - name: Prepare audit
+        run: |
+          mkdir -p audit
+          echo "M269 SOURCE AUDIT" > audit/m269-audit.log
+
+      - name: Clone source
+        run: |
+          set +e
+          exec > >(tee -a audit/m269-audit.log) 2>&1
+
+          git clone --depth=1 \
+            --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git \
+            kernel
+
+          if [ ! -d kernel ]; then
+            echo "ERROR: Clone failed"
+            exit 1
+          fi
+
+          cd kernel
+
+          echo "=== COMMIT ==="
+          git log -1 --oneline
+
+          echo "=== KERNEL VERSION ==="
+          make kernelversion
+
+          echo "=== BUILD CONFIG FILES ==="
+          for f in \
+            build.config.msm.m269 \
+            build.config.msm.m269.sec \
+            build.config.sec \
+            build.config.msm.bengal
+          do
+            echo
+            echo "===== $f ====="
+            if [ -f "$f" ]; then
+              cat "$f"
+            else
+              echo "MISSING"
+            fi
+          done
+
+          echo
+          echo "=== M269 DEFCONFIGS ==="
+          for f in \
+            arch/arm64/configs/vendor/m269_sec_defconfig \
+            arch/arm64/configs/vendor/m269-gki_defconfig \
+            arch/arm64/configs/vendor/m269_sec_userdebug_defconfig \
+            arch/arm64/configs/vendor/m269_sec_eng_defconfig
+          do
+            echo
+            echo "===== $f ====="
+            if [ -f "$f" ]; then
+              cat "$f"
+            else
+              echo "MISSING"
+            fi
+          done
+
+          echo
+          echo "=== A05S DTS MAKEFILES ==="
+          for f in \
+            arch/arm64/boot/dts/samsung/a05/a05s/Makefile \
+            arch/arm64/boot/dts/samsung/a05/a05s/without_lego.mk
+          do
+            echo
+            echo "===== $f ====="
+            if [ -f "$f" ]; then
+              cat "$f"
+            else
+              echo "MISSING"
+            fi
+          done
+
+          echo
+          echo "=== DTS REFERENCES ==="
+          grep -R -n -E \
+            'm269-dtb|m269-overlays|CONFIG_ARCH_KHAJE|a05s' \
+            arch/arm64/boot/dts/samsung/a05 \
+            arch/arm64/configs/vendor \
+            build.config* 2>/dev/null
+
+          echo
+          echo "=== BAKASU / DROIDSPACE CONFIG CHECK ==="
+          grep -n -E \
+            'KSU|KERNELSU|SUSFS|NAMESPACES|OVERLAY_FS|ASHMEM|ANDROID_BINDER' \
+            arch/arm64/configs/gki_defconfig \
+            arch/arm64/configs/vendor/m269_sec_defconfig \
+            arch/arm64/configs/vendor/m269-gki_defconfig \
+            2>/dev/null
+
+          echo
+          echo "=== AUDIT FINISHED ==="
+
+      - name: Upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: m269-audit-log
+          path: audit/m269-audit.log
+          if-no-files-found: warn
+          retention-days: 7
