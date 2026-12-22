@@ -1,0 +1,38 @@
+
+name: CyurwKRNL Khaje Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Clone source
+        run: |
+          git clone --depth=1 --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
+
+      - name: Audit Khaje configs
+        run: |
+          cd kernel
+
+          echo "=== KHAJE CONFIG REFERENCES ==="
+          grep -RniE 'ARCH_KHAJE|KHAJE|BENGAL' \
+            arch/arm64/configs drivers 2>/dev/null || true
+
+          echo "=== DEFCONFIG FILES ==="
+          find arch/arm64/configs -type f \
+            | grep -Ei 'bengal|khaje|m269|gki' || true
+
+          echo "=== DEVICE TREE FILES ==="
+          find arch/arm64/boot/dts/samsung/a05 \
+            -type f -print
+
+          echo "=== GKI CONFIG DEFAULTS ==="
+          grep -nE 'CONFIG_ARCH_KHAJE|CONFIG_MODULES|CONFIG_ARM64' \
+            arch/arm64/configs/gki_defconfig || true
