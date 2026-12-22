@@ -1,0 +1,50 @@
+
+name: CyurwKRNL Source Check
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  source-check:
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout project
+        uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y git bc bison flex \
+            build-essential libssl-dev libelf-dev \
+            python3 zip unzip
+
+      - name: Clone A05s Kernel Source
+        run: |
+          git clone --depth=1 \
+            --branch android13-5.15 \
+            https://github.com/samsung-sm6225-dev/android_kernel_samsung_a05s.git \
+            kernel
+
+      - name: Check source
+        run: |
+          cd kernel
+          echo "=== CyurwKRNL Source Check ==="
+          echo "Device: Samsung SM-A057F"
+          echo "Kernel base: Android 13 / Linux 5.15"
+          echo "Branch: android13-5.15"
+          echo "=== Kernel version ==="
+          make -s kernelversion
+          echo "=== Git commit ==="
+          git log -1 --oneline
+          echo "=== Top-level files ==="
+          ls -la
+
+      - name: Upload source report
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-source-report
+          path: kernel/README.md
