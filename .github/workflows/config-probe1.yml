@@ -1,0 +1,157 @@
+
+name: CyurwKRNL Config Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Initialize audit
+        shell: bash
+        run: |
+          mkdir -p audit
+          {
+            echo "=== CYURWKRNL CONFIG PROBE ==="
+            date -u
+            echo "Expected source:"
+            echo "cd-Crypton/android_kernel_samsung_bengal-5.15"
+            echo "Branch: android-13"
+          } > audit/config-probe.txt
+
+      - name: Checkout kernel source
+        id: checkout
+        continue-on-error: true
+        uses: actions/checkout@v4
+        with:
+          repository: cd-Crypton/android_kernel_samsung_bengal-5.15
+          ref: android-13
+          path: kernel
+          fetch-depth: 1
+          submodules: false
+
+      - name: Record checkout result
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo
+            echo "=== CHECKOUT RESULT ==="
+            echo "Outcome: ${{ steps.checkout.outcome }}"
+            echo "Expected repository: cd-Crypton/android_kernel_samsung_bengal-5.15"
+            echo "Expected branch: android-13"
+          } >> audit/config-probe.txt
+
+      - name: Inspect build system
+        if: steps.checkout.outcome == 'success'
+        shell: bash
+        run: |
+          cd kernel
+          LOG="../audit/config-probe.txt"
+
+          {
+            echo
+            echo "=== SOURCE IDENTITY ==="
+            git remote -v
+            git rev-parse HEAD
+            git branch --show-current
+            git log -1 --oneline
+
+            echo
+            echo "=== BUILD TARGETS ==="
+            cat build.targets 2>/dev/null || true
+
+            echo
+            echo "=== M269 BUILD CONFIGS ==="
+            for f in \
+              build.config.msm.m269 \
+              build.config.msm.m269.sec \
+              build.config.msm.gki \
+              build.config.sec; do
+              if [ -f "$f" ]; then
+                echo "--- $f ---"
+                sed -n '1,220p' "$f"
+              fi
+            done
+
+            echo
+            echo "=== BUILD SCRIPT ==="
+            if [ -f build/build.sh ]; then
+              sed -n '1,260p' build/build.sh
+            else
+              echo "build/build.sh not found"
+            fi
+
+            echo
+            echo "=== CONFIG FRAGMENT REFERENCES ==="
+            grep -R -n -E \
+              'build_defconfig_fragments|POST_DEFCONFIG_CMDS|PRE_DEFCONFIG_CMDS|MAKE_GOALS|DEFCONFIG=' \
+              build.config* build/ 2>/dev/null | head -250 || true
+
+            echo
+            echo "=== M269 CONFIG FILES ==="
+            find arch/arm64/configs -type f \
+              \( -iname '*m269*' -o -iname '*gki*' \) \
+              -print | sort
+
+            echo
+            echo "=== A05S DEVICE TREE ==="
+            find arch/arm64/boot/dts/samsung/a05/a05s \
+              -maxdepth 2 -type f -print 2>/dev/null || true
+
+            echo
+            echo "=== ROOT INTEGRATION SEARCH ==="
+            grep -R -n -i -E \
+              'BakaSU|KernelSU|SUSFS|DroidSpace' \
+              --include='Kconfig*' --include='Makefile' \
+              --include='*.mk' --include='*.sh' . \
+              2>/dev/null | head -150 || true
+
+            echo
+            echo "=== CPU CONFIG REFERENCES ==="
+            grep -R -n -E \
+              'opp-hz|cpu.*overclock|overclock.*cpu' \
+              arch/arm64/boot/dts/samsung/a05 \
+              2>/dev/null | head -100 || true
+
+            echo
+            echo "=== INSPECTION COMPLETE ==="
+            echo "No compilation or flashing was performed."
+
+          } >> "$LOG" 2>&1
+
+      - name: Record checkout failure
+        if: steps.checkout.outcome != 'success'
+        shell: bash
+        run: |
+          {
+            echo
+            echo "CHECKOUT FAILED"
+            echo "Source repository could not be checked out."
+            echo "Inspect the Checkout kernel source step logs."
+          } >> audit/config-probe.txt
+
+      - name: Upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: CyurwKRNL-Config-Probe
+          path: audit/config-probe.txt
+          if-no-files-found: error
+
+      - name: Summary
+        if: always()
+        run: |
+          {
+            echo "## CyurwKRNL Config Probe"
+            echo "Source: cd-Crypton/android_kernel_samsung_bengal-5.15"
+            echo "Branch: android-13"
+            echo "Checkout: ${{ steps.checkout.outcome }}"
+            echo "No kernel compilation or flashing."
+            echo "Download the audit artifact for full details."
+          } >> "$GITHUB_STEP_SUMMARY"
