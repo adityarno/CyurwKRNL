@@ -10,80 +10,195 @@ permissions:
 jobs:
   audit:
     runs-on: ubuntu-latest
+
     steps:
       - name: Clone source
-        run: |
-          git clone --depth=1 --branch android-13 \
-            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
-
-      - name: Deep probe
         shell: bash
         run: |
+          git clone --depth=1 --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git \
+            kernel
+
+      - name: Deep entrypoint audit
+        shell: bash
+        run: |
+          set +e
+
           mkdir -p audit
-          cd kernel
+          cd kernel || exit 1
+
           LOG="$GITHUB_WORKSPACE/audit/m269-entrypoint-deep.txt"
 
           {
-            echo "=== COMMIT ==="
-            git rev-parse HEAD
+            echo "=== SOURCE COMMIT ==="
+            git rev-parse HEAD 2>&1
+
+            echo
+            echo "=== SOURCE BRANCH ==="
+            git branch --show-current 2>&1
 
             echo
             echo "=== BUILD TARGETS ==="
-            nl -ba build.targets
+            if [ -f build.targets ]; then
+              nl -ba build.targets
+            else
+              echo "build.targets not found"
+            fi
 
             echo
             echo "=== BUILD CONFIG COMMON ==="
-            nl -ba build.config.common | head -180
+            if [ -f build.config.common ]; then
+              nl -ba build.config.common
+            else
+              echo "build.config.common not found"
+            fi
 
             echo
             echo "=== BUILD CONFIG CONSTANTS ==="
-            cat build.config.constants
+            if [ -f build.config.constants ]; then
+              nl -ba build.config.constants
+            else
+              echo "build.config.constants not found"
+            fi
 
             echo
             echo "=== ACK BUILD DIRECTORY ==="
-            find build -maxdepth 3 -type f 2>/dev/null | sort | head -250
+            if [ -d build ]; then
+              find build -maxdepth 4 -type f | sort | head -300
+            else
+              echo "No root build/ directory"
+            fi
 
             echo
-            echo "=== BUILD.SH SEARCH ==="
+            echo "=== BUILD ENTRYPOINT FILE SEARCH ==="
             find . -type f \( \
               -name 'build.sh' -o \
               -name 'build_kernel_GKI.sh' -o \
-              -name '_setup_env.sh' \
-            \) -not -path './.git/*' -print
+              -name '_setup_env.sh' -o \
+              -name 'build_abi.sh' \
+            \) -not -path './.git/*' -print 2>&1
 
             echo
             echo "=== SAMSUNG BUILD SCRIPT ==="
-            if [ -f arch/arm64/boot/dts/samsung/build_kernel_GKI.sh ]; then
-              nl -ba arch/arm64/boot/dts/samsung/build_kernel_GKI.sh
+            FILE="arch/arm64/boot/dts/samsung/build_kernel_GKI.sh"
+
+            if [ -f "$FILE" ]; then
+              nl -ba "$FILE"
+            else
+              echo "$FILE not found"
             fi
 
             echo
             echo "=== BUILD TARGET REFERENCES ==="
             git grep -nE \
               'build.targets|BUILD_CONFIG|build_kernel_GKI|build/build.sh' \
-              -- '*.sh' '*.py' '*.mk' '*.md' || true
+              -- '*.sh' '*.py' '*.mk' '*.md' 2>&1 || true
 
             echo
-            echo "=== CLANG PREBUILT STATUS ==="
-            grep -nE 'CLANG_VERSION|CLANG_PREBUILT_BIN|LLVM=' \
-              build.config.common build.config.constants
+            echo "=== BUILD CONFIG REFERENCES ==="
+            git grep -nE \
+              'build.config.msm.m269|build.config.msm.m269.sec|BUILD_CONFIG=' \
+              -- '*.sh' '*.py' '*.mk' '*.md' 2>&1 || true
+
+            echo
+            echo "=== VARIANT REFERENCES ==="
+            git grep -nE \
+              'VARIANT=|VARIANTS=|TARGET_BUILD_VARIANT' \
+              -- '*.sh' 'build.config*' 2>&1 || true
+
+            echo
+            echo "=== DEFCONFIG FUNCTION REFERENCES ==="
+            git grep -nE \
+              'build_defconfig_fragments|apply_defconfig_fragment|DEFCONFIG=' \
+              -- '*.sh' 'build.config*' 2>&1 || true
+
+            echo
+            echo "=== M269 CONFIG FILES ==="
+            for FILE in \
+              build.config.msm.m269 \
+              build.config.msm.m269.sec \
+              build.config.msm.common \
+              build.config.msm.gki \
+              build.config.sec
+            do
+              echo
+              echo "--- $FILE ---"
+
+              if [ -f "$FILE" ]; then
+                nl -ba "$FILE"
+              else
+                echo "File not found"
+              fi
+            done
+
+            echo
+            echo "=== CLANG CONFIGURATION ==="
+            grep -nE \
+              'CLANG_VERSION|CLANG_PREBUILT_BIN|LLVM=|HERMETIC_TOOLCHAIN' \
+              build.config.common build.config.constants 2>&1 || true
+
+            echo
+            echo "=== CLANG PREBUILT DIRECTORY ==="
+            CLANG_DIR="prebuilts/clang/host/linux-x86/clang-r450784e"
+
+            if [ -d "$CLANG_DIR" ]; then
+              echo "Clang directory exists"
+              find "$CLANG_DIR" -maxdepth 2 -type f \
+                \( -name clang -o -name ld.lld -o -name llvm-ar \) \
+                -print
+            else
+              echo "Clang directory not present in source checkout"
+            fi
 
             echo
             echo "=== DEFCONFIG FILES ==="
-            ls -l arch/arm64/configs/gki_defconfig \
+            for FILE in \
+              arch/arm64/configs/gki_defconfig \
               arch/arm64/configs/vendor/m269-gki_defconfig \
-              arch/arm64/configs/vendor/m269_GKI.config 2>&1
+              arch/arm64/configs/vendor/m269_GKI.config \
+              arch/arm64/configs/vendor/m269_consolidate.config
+            do
+              echo
+              echo "--- $FILE ---"
+
+              if [ -f "$FILE" ]; then
+                ls -l "$FILE"
+              else
+                echo "File not found"
+              fi
+            done
 
             echo
-            echo "=== AUDIT STATUS ==="
-            echo "No compilation or flashing."
+            echo "=== M269 DEVICE TREE FILES ==="
+            find arch/arm64/boot/dts -type f \
+              \( -iname '*khaje*' -o -iname '*a05s*' -o -iname '*m269*' \) \
+              -print 2>&1 | head -300
+
+            echo
+            echo "=== DTB BUILD REFERENCES ==="
+            git grep -nE \
+              'MAKE_GOALS.*dtbs|DT_OVERLAY_SUPPORT|BUILD_VENDOR_DLKM|dtbs_install' \
+              -- '*.sh' 'build.config*' 2>&1 || true
+
+            echo
+            echo "=== BUILD SYSTEM REFERENCES ==="
+            git grep -nE \
+              'kleaf|bazel|build.sh|build_abi.sh|build_kernel_GKI.sh' \
+              -- '*.sh' '*.py' '*.mk' '*.bzl' '*.md' 2>&1 || true
+
+            echo
+            echo "=== AUDIT SUMMARY ==="
+            echo "Source inspection only."
+            echo "No kernel compilation."
+            echo "No boot image generation."
+            echo "No flashing."
 
           } 2>&1 | tee "$LOG"
 
-      - name: Upload report
+      - name: Upload audit report
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: M269-Entrypoint-Deep-Probe
+          name: M269-Build-Entrypoint-Deep-Probe
           path: audit/m269-entrypoint-deep.txt
           if-no-files-found: warn
