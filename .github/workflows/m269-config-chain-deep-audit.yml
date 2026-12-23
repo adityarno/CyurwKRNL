@@ -1,0 +1,75 @@
+
+name: CyurwKRNL M269 Config Chain Deep Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clone source
+        run: |
+          git clone --depth=1 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git \
+            kernel
+
+      - name: Deep config audit
+        shell: bash
+        run: |
+          mkdir -p audit
+          LOG=audit/m269-config-chain-deep.txt
+
+          cd kernel
+
+          {
+            echo "=== SOURCE COMMIT ==="
+            git rev-parse HEAD
+
+            echo
+            echo "=== M269 BUILD CONFIG ==="
+            cat build.config.msm.m269
+
+            echo
+            echo "=== M269 SEC CONFIG ==="
+            cat build.config.msm.m269.sec
+
+            echo
+            echo "=== GKI BUILD CONFIG ==="
+            cat build.config.msm.gki
+
+            echo
+            echo "=== COMMON CONFIG REFERENCES ==="
+            grep -RInE \
+              'build.config.msm|m269-gki_defconfig|DEFCONFIG=|MSM_ARCH=|GKI_BUILD_CONFIG=' \
+              build.config* build.sh build 2>/dev/null || true
+
+            echo
+            echo "=== DEFCONFIG REFERENCES ==="
+            grep -RInE \
+              'm269-gki_defconfig|m269_GKI.config|gki_defconfig' \
+              . --exclude-dir=.git 2>/dev/null | head -300
+
+            echo
+            echo "=== ROOT SOURCE FILES ==="
+            find . -iname '*kernelsu*' \
+              -o -iname '*bakasu*' \
+              -o -iname '*susfs*' \
+              | head -200
+
+            echo
+            echo "=== CONFIG CHAIN STATUS ==="
+            echo "Inspection only. No compilation or flashing."
+
+          } 2>&1 | tee "../$LOG"
+
+      - name: Upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: M269-Config-Chain-Deep-Audit
+          path: audit/m269-config-chain-deep.txt
