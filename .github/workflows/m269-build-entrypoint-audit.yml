@@ -1,0 +1,110 @@
+
+name: CyurwKRNL M269 Build Entrypoint Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clone kernel source
+        shell: bash
+        run: |
+          git clone --depth=1 --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git \
+            kernel
+
+      - name: Inspect build entrypoint
+        shell: bash
+        run: |
+          mkdir -p audit
+          cd kernel
+
+          LOG="$GITHUB_WORKSPACE/audit/m269-build-entrypoint.txt"
+
+          {
+            echo "=== SOURCE COMMIT ==="
+            git rev-parse HEAD
+
+            echo
+            echo "=== SOURCE BRANCH ==="
+            git branch --show-current
+
+            echo
+            echo "=== ROOT BUILD FILES ==="
+            find . -maxdepth 3 -type f \( \
+              -name 'build.sh' -o \
+              -name 'build_abi.sh' -o \
+              -name '_setup_env.sh' -o \
+              -name 'build.config*' \
+            \) -not -path './.git/*' | sort
+
+            echo
+            echo "=== BUILD ENTRYPOINT CANDIDATES ==="
+            find . -maxdepth 4 -type f \( \
+              -name 'build.sh' -o \
+              -name 'build_kernel*.sh' -o \
+              -name 'build_abi.sh' \
+            \) -not -path './.git/*' -print
+
+            echo
+            echo "=== BUILD CONFIG INVOCATION REFERENCES ==="
+            git grep -nE \
+              'BUILD_CONFIG=|build.config.msm.m269|build.config.msm.m269.sec' \
+              -- ':!*.patch' || true
+
+            echo
+            echo "=== VARIANT REFERENCES ==="
+            git grep -nE \
+              'VARIANT=|VARIANTS=|TARGET_BUILD_VARIANT' \
+              -- '*.sh' 'build.config*' || true
+
+            echo
+            echo "=== DEFCONFIG FUNCTION REFERENCES ==="
+            git grep -nE \
+              'build_defconfig_fragments|apply_defconfig_fragment|DEFCONFIG=' \
+              -- '*.sh' 'build.config*' || true
+
+            echo
+            echo "=== COMPILER REFERENCES ==="
+            git grep -nEi \
+              'CLANG_VERSION|CLANG_PREBUILT_BIN|LLVM=|CROSS_COMPILE|clang-r[0-9]+' \
+              -- '*.sh' 'build.config*' 'Makefile' || true
+
+            echo
+            echo "=== DTB BUILD REFERENCES ==="
+            git grep -nE \
+              'MAKE_GOALS.*dtbs|dtbs|DT_OVERLAY_SUPPORT|BUILD_VENDOR_DLKM' \
+              -- '*.sh' 'build.config*' || true
+
+            echo
+            echo "=== BUILD SCRIPT CONTENTS ==="
+            for f in build/build.sh build/build_abi.sh build.sh; do
+              if [ -f "$f" ]; then
+                echo
+                echo "--- $f ---"
+                sed -n '1,240p' "$f"
+              fi
+            done
+
+            echo
+            echo "=== AUDIT STATUS ==="
+            echo "Inspection only."
+            echo "No kernel compilation."
+            echo "No image generation."
+            echo "No flashing."
+
+          } 2>&1 | tee "$LOG"
+
+      - name: Upload audit log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: M269-Build-Entrypoint-Audit
+          path: audit/m269-build-entrypoint.txt
+          if-no-files-found: warn
