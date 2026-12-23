@@ -1,0 +1,89 @@
+
+name: CyurwKRNL M269 Entrypoint Deep Probe
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Clone source
+        run: |
+          git clone --depth=1 --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
+
+      - name: Deep probe
+        shell: bash
+        run: |
+          mkdir -p audit
+          cd kernel
+          LOG="$GITHUB_WORKSPACE/audit/m269-entrypoint-deep.txt"
+
+          {
+            echo "=== COMMIT ==="
+            git rev-parse HEAD
+
+            echo
+            echo "=== BUILD TARGETS ==="
+            nl -ba build.targets
+
+            echo
+            echo "=== BUILD CONFIG COMMON ==="
+            nl -ba build.config.common | head -180
+
+            echo
+            echo "=== BUILD CONFIG CONSTANTS ==="
+            cat build.config.constants
+
+            echo
+            echo "=== ACK BUILD DIRECTORY ==="
+            find build -maxdepth 3 -type f 2>/dev/null | sort | head -250
+
+            echo
+            echo "=== BUILD.SH SEARCH ==="
+            find . -type f \( \
+              -name 'build.sh' -o \
+              -name 'build_kernel_GKI.sh' -o \
+              -name '_setup_env.sh' \
+            \) -not -path './.git/*' -print
+
+            echo
+            echo "=== SAMSUNG BUILD SCRIPT ==="
+            if [ -f arch/arm64/boot/dts/samsung/build_kernel_GKI.sh ]; then
+              nl -ba arch/arm64/boot/dts/samsung/build_kernel_GKI.sh
+            fi
+
+            echo
+            echo "=== BUILD TARGET REFERENCES ==="
+            git grep -nE \
+              'build.targets|BUILD_CONFIG|build_kernel_GKI|build/build.sh' \
+              -- '*.sh' '*.py' '*.mk' '*.md' || true
+
+            echo
+            echo "=== CLANG PREBUILT STATUS ==="
+            grep -nE 'CLANG_VERSION|CLANG_PREBUILT_BIN|LLVM=' \
+              build.config.common build.config.constants
+
+            echo
+            echo "=== DEFCONFIG FILES ==="
+            ls -l arch/arm64/configs/gki_defconfig \
+              arch/arm64/configs/vendor/m269-gki_defconfig \
+              arch/arm64/configs/vendor/m269_GKI.config 2>&1
+
+            echo
+            echo "=== AUDIT STATUS ==="
+            echo "No compilation or flashing."
+
+          } 2>&1 | tee "$LOG"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: M269-Entrypoint-Deep-Probe
+          path: audit/m269-entrypoint-deep.txt
+          if-no-files-found: warn
