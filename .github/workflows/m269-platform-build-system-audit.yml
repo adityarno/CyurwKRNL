@@ -1,0 +1,90 @@
+
+name: CyurwKRNL M269 Platform Build System Audit
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Clone kernel source
+        run: |
+          git clone --depth=1 --branch android-13 \
+            https://github.com/cd-Crypton/android_kernel_samsung_bengal-5.15.git kernel
+
+      - name: Inspect build platform
+        shell: bash
+        run: |
+          set +e
+          mkdir -p audit
+          cd kernel || exit 1
+
+          LOG="$GITHUB_WORKSPACE/audit/m269-platform-audit.txt"
+
+          {
+            echo "=== ROOT DIRECTORIES ==="
+            find . -maxdepth 2 -type d \
+              -not -path './.git*' | sort | head -300
+
+            echo
+            echo "=== PLATFORM DIRECTORY ==="
+            for DIR in \
+              kernel_platform \
+              build/kernel \
+              prebuilts \
+              prebuilts/clang \
+              common
+            do
+              echo "--- $DIR ---"
+              if [ -d "$DIR" ]; then
+                ls -la "$DIR" | head -80
+              else
+                echo "NOT FOUND"
+              fi
+            done
+
+            echo
+            echo "=== PREPARE VENDOR SCRIPT ==="
+            find . -type f -name prepare_vendor.sh \
+              -not -path './.git/*' -print
+
+            echo
+            echo "=== PREPARE VENDOR REFERENCES ==="
+            git grep -nE \
+              'prepare_vendor.sh|kernel_platform|RECOMPILE_KERNEL' \
+              -- '*.sh' '*.mk' '*.py' '*.md' 2>&1 || true
+
+            echo
+            echo "=== KLEAF REFERENCES ==="
+            git grep -nE \
+              'kleaf|tools/bazel|bazelisk|WORKSPACE|BUILD.bazel' \
+              -- '*.sh' '*.bzl' '*.py' '*.md' 2>&1 || true
+
+            echo
+            echo "=== CLANG REFERENCES ==="
+            git grep -nE \
+              'clang-r450784e|CLANG_VERSION|CLANG_PREBUILT_BIN' \
+              -- '*.sh' '*.mk' 'build.config*' 2>&1 || true
+
+            echo
+            echo "=== SAMSUNG SCRIPT ARGUMENTS ==="
+            nl -ba arch/arm64/boot/dts/samsung/build_kernel_GKI.sh
+
+            echo
+            echo "=== AUDIT END ==="
+            echo "Inspection only. No compilation or flashing."
+
+          } 2>&1 | tee "$LOG"
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: M269-Platform-Build-System-Audit
+          path: audit/m269-platform-audit.txt
+          if-no-files-found: warn
